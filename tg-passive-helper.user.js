@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name               Telegram 網頁版（Web A / Web K）被動媒體下載列（原圖、相簿、大檔直寫硬碟、保護解鎖、跨版記憶、自動跳轉網頁版）
-// @name:zh-CN         Telegram 网页版（Web A / Web K）被动媒体下载栏（原图、相册、大文件直写硬盘、保护解锁、跨版记忆、自动跳转网页版）
-// @name:en            Telegram Web A & K Passive Media Helper (Photos, Albums, Disk-Streaming Videos, Unlock, Unified Memory & auto-redirect to web browser version)
+// @name               Telegram 網頁版被動下載列（Web A/K 原圖・相簿・大檔直寫・保護解鎖・跨版記憶・t.me 跳轉）
+// @name:zh-CN         Telegram 网页版被动下载栏（Web A/K 原图・相册・大文件直写・保护解锁・跨版记忆・t.me 跳转）
+// @name:en            Telegram Web (A/K) Passive Media Helper (Photos, Disk-Streaming, Unlock & t.me Redirect)
 // @namespace          local.telegram.media
-// @version            1.3.0
+// @version            1.3.1
 // @author             tsai82118
 // @license            MIT
 // @homepageURL        https://github.com/tsai82118/tg-passive-helper
@@ -12,7 +12,7 @@
 // @updateURL          https://raw.githubusercontent.com/tsai82118/tg-passive-helper/main/tg-passive-helper.user.js
 // @description        同時支援 Telegram Web A (/a/) 與 Web K (/k/)：純被動偵測聊天流、相簿、燈箱與限時動態；透過同源 Service Worker Range 分段無損下載影片，超過 64MB 自動切換三層硬碟直寫引擎（Chrome/Edge 單一大檔 File System Access 直寫；Firefox 與動態大檔自動 OPFS 磁碟串流，記憶體佔用恆定 ~2MB 並自動清理暫存）；含一鍵解鎖右鍵／遮罩／文字複製、精準日期檔名、A/K 跨版已下載記憶與 t.me 自動跳轉網頁版
 // @description:zh-CN  同时支持 Telegram Web A (/a/) 与 Web K (/k/)：纯被动检测聊天流、相册、灯箱与限时动态；通过同源 Service Worker Range 分段无损下载视频，超过 64MB 自动切换三层硬盘直写引擎（Chrome/Edge 单个大文件 File System Access 直写；Firefox 与动态大文件自动 OPFS 磁盘流式写入，内存占用恒定 ~2MB 并自动清理缓存）；含一键解锁右键／遮罩／文字复制、精准日期文件名、A/K 跨版已下载记忆与 t.me 自动跳转网页版
-// @description:en     Passive-first media helper for Telegram Web A (/a/) & Web K (/k/): passively detects chat photos, albums, videos/GIFs, lightboxes, and stories; streams videos losslessly via same-origin Service Worker Range requests with a 3-tier disk-streaming engine above 64MB (File System Access direct write on Chrome/Edge; automatic OPFS disk streaming on Firefox/all browsers with ~2MB constant RAM and auto-cleanup); includes right-click/overlay/copy unlock, date-stamped filenames, unified Web A/K downloaded history, and t.me auto-redirect to Telegram Web.
+// @description:en     Passive-first helper for Telegram Web A (/a/) & Web K (/k/): detects chat photos, albums, videos/GIFs, lightboxes & stories; streams videos losslessly via same-origin Range requests with a 64MB 3-tier disk writer (Chrome/Edge File System Access, Firefox/all OPFS ~2MB RAM, auto-cleanup); includes protection unlock, date-stamped filenames, unified A/K memory & t.me auto-redirect.
 // @match              https://web.telegram.org/a/*
 // @match              https://web.telegram.org/a
 // @match              https://web.telegram.org/k/*

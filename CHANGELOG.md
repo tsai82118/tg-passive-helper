@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.1] - 2026-12-23
+### Fixed
+- **Greasy Fork 匯入字數相容性修正**：縮短 UserScript Metadata 的 `@name`（66 → 55 字元）、`@name:zh-CN`（67 → 56 字元）、`@name:en`（142 → 88 字元）與 `@description:en`（549 → 380 字元），確保全部語系之名稱與描述皆符合 Greasy Fork 匯入上限（`@name` ≤ 100 字元、`@description` ≤ 500 字元）；核心功能程式碼無變動。
+
 ## [1.3.0] - 2026-12-22
 ### Added
 - **首次公開 GitHub 發佈（對齊姊妹專案 [`tsai82118/wb-passive-helper`](https://github.com/tsai82118/wb-passive-helper) 與 [`tsai82118/bili-passive-helper`](https://github.com/tsai82118/bili-passive-helper) 之純被動、零外部依賴與 100% Trusted Types 安全架構）**。
