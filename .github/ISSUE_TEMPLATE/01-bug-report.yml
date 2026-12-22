@@ -1,0 +1,143 @@
+name: "Bug Report / 問題回報"
+description: "Report a reproducible bug in Telegram Web Passive Media Helper. / 回報可重現的異常、Web A/K 偵測問題、OPFS/硬碟直寫錯誤或 t.me 跳轉異常。"
+title: "[Bug]: "
+labels: ["bug"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! / 感謝回報問題！
+
+        **Before submitting / 提交前請先確認：**
+        - Check whether this issue has already been reported. / 先搜尋現有 Issues 避免重複回報。
+        - Read `README.md` and `CONTRIBUTING.md`. / 已閱讀說明文件與貢獻指南。
+        - **NEVER** paste Telegram auth keys (`dc1_auth_key`–`dc5_auth_key`, `user_auth`), cookies (`stel_ssid`, `stel_token`, `tgme_sync`), private channel IDs, invite links (`t.me/+...`), phone numbers, or saved `.html` captures. / **切勿**貼上任何 Telegram 認證金鑰、Cookie、私密頻道 ID、邀請連結（`t.me/+...`）、電話號碼或個人隱私資訊。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Pre-submission Checklist / 提交前確認"
+      options:
+        - label: "I have checked existing issues. / 我已搜尋確認沒有重複的 Issue。"
+          required: true
+        - label: "I have removed all sensitive information (auth keys, cookies, private IDs/invite links, phone numbers, personal handles) from logs and screenshots. / 我已移除日誌與截圖中的所有敏感與隱私資訊。"
+          required: true
+        - label: "I am using the latest released version of the script. / 我已更新至最新發佈版本。"
+          required: true
+
+  - type: input
+    id: script-version
+    attributes:
+      label: "Script Version / 腳本版本"
+      placeholder: "e.g. 1.3.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: browser
+    attributes:
+      label: "Browser / 瀏覽器"
+      options:
+        - "Firefox"
+        - "Chrome"
+        - "Microsoft Edge"
+        - "Brave / Vivaldi / Other Chromium"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: manager
+    attributes:
+      label: "Userscript Manager / 腳本管理器"
+      options:
+        - "Tampermonkey"
+        - "Violentmonkey"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: "Telegram Client / 頁面版本"
+      options:
+        - "Web A (/a/)"
+        - "Web K (/k/)"
+        - "t.me / telegram.me / telegram.dog redirect"
+        - "Both Web A & Web K"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: browsing-mode
+    attributes:
+      label: "Browsing Mode / 瀏覽視窗模式"
+      options:
+        - "Normal window / 一般視窗"
+        - "Private / Incognito window / 無痕或隱私視窗"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: media-type
+    attributes:
+      label: "Affected Media or Context / 受影響的媒體或情境"
+      options:
+        - "Photo / Album / 圖片或相簿"
+        - "Video / GIF (< 64 MB) / 一般影片或 GIF"
+        - "Large video (>= 64 MB) / 大型影片（>= 64MB）"
+        - "Media Lightbox (#MediaViewer / .media-viewer-whole) / 全螢幕燈箱"
+        - "Stories Viewer (#StoryViewer / #stories-viewer) / 限時動態"
+        - "Protected / no-forwards chat / 受保護（禁止轉發）頻道"
+        - "t.me link redirect / t.me 連結自動跳轉"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: feature
+    attributes:
+      label: "Affected Feature / 受影響功能"
+      options:
+        - "Same-origin SW Range download / 同源 Service Worker Range 下載"
+        - "3-tier disk streaming (File System Access / OPFS / Memory) / 三層硬碟直寫與暫存清理"
+        - "Protection unlock (right-click / overlay / copy) / 保護解鎖"
+        - "Cross-client downloaded memory & JSON export/import / 跨版已下載記憶與匯出匯入"
+        - "t.me auto-redirect & target selector / t.me 自動跳轉與目標切換"
+        - "Floating UI / :modal top-layer / Pinning / 懸浮介面、top-layer 或鎖定此則"
+        - "Clean link / Report copy / 乾淨連結或偵測報告"
+        - "Filename & date parsing / 檔名與日期解析"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "Bug Description / 問題描述"
+      description: "Describe what happened (including any status bar messages, HTTP codes, or OPFS/FSA fallback hints) and what you expected instead. / 請說明實際發生的狀況（例如狀態列訊息、HTTP 狀態碼或 OPFS/FSA 提示）與預期行為。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: "Steps to Reproduce / 重現步驟"
+      placeholder: |
+        1. Open Telegram Web A (/a/), Web K (/k/), or a t.me link.
+        2. Hover/pin a message or open the Media Lightbox / Stories viewer.
+        3. Click ...
+        4. Observe the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Error Messages / Sanitized Logs / 錯誤訊息或去敏日誌（選填）"
+      description: "Optional. Remove auth keys (dc*_auth_key, user_auth), cookies (stel_ssid, stel_token), private channel IDs, invite links (t.me/+...), phone numbers, and stream URLs before submitting. / 選填。貼上前請務必移除認證金鑰、Cookie、私密頻道 ID、邀請連結、電話號碼與串流網址。"
+      render: text
+    validations:
+      required: false
