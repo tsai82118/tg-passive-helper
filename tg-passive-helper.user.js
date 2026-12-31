@@ -3,16 +3,16 @@
 // @name:zh-CN         Telegram 网页版被动下载栏（Web A/K 原图・相册・大文件直写・保护解锁・跨版记忆・t.me 跳转）
 // @name:en            Telegram Web (A/K) Passive Media Helper (Photos, Disk-Streaming, Unlock & t.me Redirect)
 // @namespace          local.telegram.media
-// @version            1.3.1
+// @version            1.4.0
 // @author             tsai82118
 // @license            MIT
 // @homepageURL        https://github.com/tsai82118/tg-passive-helper
 // @supportURL         https://github.com/tsai82118/tg-passive-helper/issues
 // @downloadURL        https://raw.githubusercontent.com/tsai82118/tg-passive-helper/main/tg-passive-helper.user.js
 // @updateURL          https://raw.githubusercontent.com/tsai82118/tg-passive-helper/main/tg-passive-helper.user.js
-// @description        同時支援 Telegram Web A (/a/) 與 Web K (/k/)：純被動偵測聊天流、相簿、燈箱與限時動態；透過同源 Service Worker Range 分段無損下載影片，超過 64MB 自動切換三層硬碟直寫引擎（Chrome/Edge 單一大檔 File System Access 直寫；Firefox 與動態大檔自動 OPFS 磁碟串流，記憶體佔用恆定 ~2MB 並自動清理暫存）；含一鍵解鎖右鍵／遮罩／文字複製、精準日期檔名、A/K 跨版已下載記憶與 t.me 自動跳轉網頁版
-// @description:zh-CN  同时支持 Telegram Web A (/a/) 与 Web K (/k/)：纯被动检测聊天流、相册、灯箱与限时动态；通过同源 Service Worker Range 分段无损下载视频，超过 64MB 自动切换三层硬盘直写引擎（Chrome/Edge 单个大文件 File System Access 直写；Firefox 与动态大文件自动 OPFS 磁盘流式写入，内存占用恒定 ~2MB 并自动清理缓存）；含一键解锁右键／遮罩／文字复制、精准日期文件名、A/K 跨版已下载记忆与 t.me 自动跳转网页版
-// @description:en     Passive-first helper for Telegram Web A (/a/) & Web K (/k/): detects chat photos, albums, videos/GIFs, lightboxes & stories; streams videos losslessly via same-origin Range requests with a 64MB 3-tier disk writer (Chrome/Edge File System Access, Firefox/all OPFS ~2MB RAM, auto-cleanup); includes protection unlock, date-stamped filenames, unified A/K memory & t.me auto-redirect.
+// @description        同時支援 Telegram Web A (/a/) 與 Web K (/k/)：純被動偵測聊天流、相簿、燈箱與限時動態，Web A 另存自動透過燈箱抓取無損原圖；同源 Range 分段無損下載影片，超過 64MB 自動切換三層硬碟直寫（Chrome/Edge FSA 直寫、Firefox/全平台 OPFS ~2MB 記憶體並自動清暫存）；含完整右鍵穿透／遮罩／文字複製解鎖、日期檔名、A/K 跨版記憶與 t.me 自動跳轉
+// @description:zh-CN  同时支持 Telegram Web A (/a/) 与 Web K (/k/)：纯被动检测聊天流、相册、灯箱与限时动态，Web A 另存自动通过灯箱抓取无损原图；同源 Range 分段无损下载视频，超过 64MB 自动切换三层硬盘直写（Chrome/Edge FSA 直写、Firefox/全平台 OPFS ~2MB 内存并自动清缓存）；含完整右键穿透／遮罩／文字复制解锁、日期文件名、A/K 跨版记忆与 t.me 自动跳转
+// @description:en     Passive-first helper for Telegram Web A (/a/) & Web K (/k/): detects chat photos, albums, videos/GIFs, lightboxes & stories; auto-fetches full-res Web A photos via lightbox on save; streams videos losslessly via same-origin Range requests with a 64MB 3-tier disk writer (FSA/OPFS ~2MB RAM); full right-click/overlay/copy unlock, date-stamped filenames, unified A/K memory & t.me auto-redirect.
 // @match              https://web.telegram.org/a/*
 // @match              https://web.telegram.org/a
 // @match              https://web.telegram.org/k/*
@@ -29,6 +29,7 @@
 // @compatible         chrome
 // @compatible         edge
 // @grant              GM_registerMenuCommand
+// @grant              GM_unregisterMenuCommand
 // @grant              GM_setClipboard
 // @grant              GM_getValue
 // @grant              GM_setValue
@@ -321,6 +322,7 @@
   const DOWNLOADED_STORE_KEY = 'tg_downloaded_v1';
   const POS_STORE_KEY = 'tg_panel_pos_v1';
   const UNLOCK_PROTECT_KEY = 'tg_unlock_protect_v1';
+  const WEB_A_AUTO_FULLRES_KEY = 'tg_web_a_auto_fullres_v1';
   const PANEL_ROOT_ID = 'tg-passive-helper-root';
   const UNLOCK_STYLE_ID = 'tg-passive-unlock-style';
 
@@ -354,7 +356,14 @@
   };
 
   const parseTgDateCompact = (raw) => {
-    const s = String(raw || '').trim();
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    s = s
+      .replace(/^\s*\d+\s+(?:of|\/)\s+\d+\s*[•·]?\s*/i, '')
+      .replace(/(?:\s+at\s+|\s*,\s*|\s+)\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?\s*$/i, '')
+      .trim()
+      .replace(/,+$/, '')
+      .trim();
     if (!s) return '';
     const now = new Date();
     const fmt = (y, mo, day) => `${y}${pad2(mo)}${pad2(day)}`;
@@ -526,6 +535,12 @@
   const setUnlockProtection = (enabled) => {
     try { GM_setValue(UNLOCK_PROTECT_KEY, Boolean(enabled)); } catch {}
   };
+  const getWebAAutoFullRes = () => {
+    try { return Boolean(GM_getValue(WEB_A_AUTO_FULLRES_KEY, true)); } catch { return true; }
+  };
+  const setWebAAutoFullRes = (enabled) => {
+    try { GM_setValue(WEB_A_AUTO_FULLRES_KEY, Boolean(enabled)); } catch {}
+  };
 
   const loadDownloadedMap = () => parseStoreObj(DOWNLOADED_STORE_KEY) || {};
   const saveDownloadedMap = (map) => {
@@ -619,22 +634,53 @@
     try { GM_setValue(POS_STORE_KEY, ''); } catch {}
   };
 
-  // ====== 保護解鎖（Web A 穿透 .protector + Web K 解除 .no-forwards + 媒體右鍵與文字複製）======
+  // ====== 保護解鎖（Web A / Web K 雙邊穿透 .protector 與預覽疊層 + 媒體右鍵與文字複製完整解鎖）======
   let unlockStyleEl = null;
   const UNLOCK_CSS = `
-    .Message.is-protected .protector,
-    #MediaViewer .protector,
-    #StoryViewer .protector {
+    html .protector,
+    html .Message .media-inner canvas.thumbnail,
+    html .Message .media-inner img.thumbnail,
+    html .Message .media-inner .icon-play,
+    html #MediaViewer canvas.thumbnail,
+    html .bubble .attachment canvas.canvas-thumbnail,
+    html .bubble .attachment canvas.thumbnail,
+    html .bubble .album-item canvas.thumbnail,
+    html .media-viewer-whole canvas.thumbnail {
       pointer-events: none !important;
     }
-    .Message.is-protected,
-    .Message.is-protected .text-content,
-    .Message.is-protected .emoji,
-    .bubble.no-forwards,
-    .bubble.no-forwards .bubble-content,
-    .bubble.no-forwards .message,
-    .media-viewer-whole.no-forwards,
-    .media-viewer-whole.no-forwards .media-viewer-caption {
+    html #MediaViewer .is-protected,
+    html #StoryViewer .is-protected,
+    html .Message.is-protected img.full-media,
+    html .Message.is-protected video.full-media,
+    html #MediaViewer img,
+    html #MediaViewer video,
+    html #StoryViewer img,
+    html #StoryViewer video,
+    html #RightColumn .Media img.full-media,
+    html .no-forwards img,
+    html .no-forwards video,
+    html .media-viewer-whole.no-forwards img,
+    html .media-viewer-whole.no-forwards video,
+    html .media-viewer-whole .media-viewer-mover img,
+    html .media-viewer-whole .media-viewer-mover video,
+    html #stories-viewer img,
+    html #stories-viewer video {
+      pointer-events: auto !important;
+      -webkit-touch-callout: default !important;
+      -webkit-user-drag: auto !important;
+    }
+    html body .Message.is-protected,
+    html body .Message.is-protected .text-content,
+    html body .Message.is-protected .emoji,
+    html body #MediaViewer .MediaViewerFooter,
+    html body #MediaViewer .media-text,
+    html body .no-forwards,
+    html body .no-forwards .bubble-content,
+    html body .no-forwards .message,
+    html body .no-forwards [data-message-text-source],
+    html body .media-viewer-whole.no-forwards,
+    html body .media-viewer-whole.no-forwards .media-viewer-caption,
+    html body .media-viewer-whole.no-forwards .media-viewer-caption .translatable-message {
       -webkit-user-select: text !important;
       user-select: text !important;
     }
@@ -643,60 +689,285 @@
   const syncUnlockProtectionStyle = () => {
     const enabled = getUnlockProtection();
     if (enabled) {
-      if (unlockStyleEl && unlockStyleEl.isConnected) return;
-      try {
-        if (typeof GM_addStyle === 'function') {
-          unlockStyleEl = GM_addStyle(UNLOCK_CSS);
-          if (unlockStyleEl) unlockStyleEl.id = UNLOCK_STYLE_ID;
+      const targetParent = document.head || document.documentElement;
+      if (!targetParent) return;
+      let style = document.getElementById(UNLOCK_STYLE_ID) || (unlockStyleEl?.isConnected ? unlockStyleEl : null);
+      if (!style) {
+        try {
+          style = document.createElement('style');
+          style.id = UNLOCK_STYLE_ID;
+          style.textContent = UNLOCK_CSS;
+          targetParent.appendChild(style);
+          unlockStyleEl = style;
+          return;
+        } catch {
+          try {
+            if (typeof GM_addStyle === 'function') {
+              unlockStyleEl = GM_addStyle(UNLOCK_CSS);
+              if (unlockStyleEl) unlockStyleEl.id = UNLOCK_STYLE_ID;
+            }
+          } catch {}
           return;
         }
-      } catch {}
-      const style = document.createElement('style');
-      style.id = UNLOCK_STYLE_ID;
-      style.textContent = UNLOCK_CSS;
-      (document.head || document.documentElement)?.appendChild(style);
+      }
+      if (style.textContent !== UNLOCK_CSS) style.textContent = UNLOCK_CSS;
+      if (document.head) {
+        if (style.parentElement !== document.head) {
+          document.head.appendChild(style);
+        } else {
+          let hasLaterStyle = false;
+          for (let n = style.nextElementSibling; n; n = n.nextElementSibling) {
+            if (n.tagName === 'STYLE' || (n.tagName === 'LINK' && /stylesheet/i.test(n.getAttribute('rel') || ''))) {
+              hasLaterStyle = true;
+              break;
+            }
+          }
+          if (hasLaterStyle) document.head.appendChild(style);
+        }
+      }
       unlockStyleEl = style;
     } else {
       try { unlockStyleEl?.remove(); } catch {}
-      const existing = document.getElementById(UNLOCK_STYLE_ID);
-      if (existing) existing.remove();
+      document.querySelectorAll(`#${UNLOCK_STYLE_ID}`).forEach((node) => {
+        try { node.remove(); } catch {}
+      });
       unlockStyleEl = null;
     }
   };
 
+  if (document.documentElement) syncUnlockProtectionStyle();
+
   const PROTECTED_SCOPE_SELECTOR =
-    '.Message.is-protected, #MediaViewer, #StoryViewer, .bubble.no-forwards, .media-viewer-whole, #stories-viewer';
+    '.is-protected, .no-forwards, #MediaViewer, #StoryViewer, .media-viewer-whole, #stories-viewer, #RightColumn .Media';
+  const CONTROL_EXCLUDE_SELECTOR =
+    '.VideoPlayerControls, .ckin__controls, .media-viewer-head, .MediaViewerActions, .media-viewer-topbar, .media-viewer-buttons, .zoom-container, button, .Button';
+  const MEDIA_CANVAS_SELECTOR =
+    '#MediaViewer .MediaViewerContent, #StoryViewer, .media-viewer-whole .media-viewer-movers, #stories-viewer';
+  const EDITABLE_SELECTOR =
+    'input, textarea, [contenteditable="true"], [contenteditable=""]';
+
+  const toElement = (n) => {
+    if (!n) return null;
+    if (n.nodeType === 1) return n;
+    return n.parentElement || (n.parentNode && n.parentNode.nodeType === 1 ? n.parentNode : null);
+  };
+
+  const isSelectionInsideProtected = () => {
+    let sel = null;
+    try { sel = window.getSelection?.(); } catch { return false; }
+    if (!sel || sel.isCollapsed) return false;
+    const text = String(sel.toString() || '').trim();
+    if (!text) return false;
+    const anchorEl = toElement(sel.anchorNode);
+    if (anchorEl?.closest?.(PROTECTED_SCOPE_SELECTOR)) return true;
+    const focusEl = toElement(sel.focusNode);
+    if (focusEl?.closest?.(PROTECTED_SCOPE_SELECTOR)) return true;
+    try {
+      if (sel.rangeCount > 0) {
+        const commonEl = toElement(sel.getRangeAt(0)?.commonAncestorContainer);
+        if (commonEl?.closest?.(PROTECTED_SCOPE_SELECTOR)) return true;
+      }
+    } catch {}
+    return false;
+  };
+
+  const isRealMediaEl = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName !== 'IMG' && el.tagName !== 'VIDEO') return false;
+    if (el.classList?.contains('emoji') || el.classList?.contains('custom-emoji') || el.classList?.contains('media-sticker')) return false;
+    if (el.closest?.('.Avatar, .avatar, .emoji, .custom-emoji, custom-emoji-element, .media-sticker')) return false;
+    return true;
+  };
+
+  const findMediaUnderEvent = (e, el) => {
+    if (isRealMediaEl(el)) return el;
+    if (
+      typeof document.elementsFromPoint === 'function' &&
+      Number.isFinite(e?.clientX) &&
+      Number.isFinite(e?.clientY)
+    ) {
+      try {
+        const stack = document.elementsFromPoint(e.clientX, e.clientY);
+        for (const node of stack) {
+          if (!node || node.nodeType !== 1) continue;
+          if (node.closest?.(`#${PANEL_ROOT_ID}`)) continue;
+          if (isRealMediaEl(node)) return node;
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  const shouldPassthroughContextMenu = (e, el) => {
+    if (el?.closest?.(`#${PANEL_ROOT_ID}`)) return false;
+    if (e.altKey) return true;
+    const inProtected = Boolean(el?.closest?.(PROTECTED_SCOPE_SELECTOR));
+    const hasProtectedSel = isSelectionInsideProtected();
+    if (!inProtected && !hasProtectedSel) return false;
+    if (el?.closest?.(CONTROL_EXCLUDE_SELECTOR) && !hasProtectedSel) return false;
+    if (findMediaUnderEvent(e, el)) return true;
+    if (el?.closest?.(MEDIA_CANVAS_SELECTOR)) return true;
+    return hasProtectedSel;
+  };
+
+  const stopEventHard = (e) => {
+    try { e.stopImmediatePropagation(); } catch {}
+    try { e.stopPropagation(); } catch {}
+  };
+
+  const ensureImgDraggable = (mediaEl) => {
+    if (mediaEl && mediaEl.tagName === 'IMG' && mediaEl.getAttribute('draggable') === 'false') {
+      try { mediaEl.draggable = true; } catch {}
+    }
+  };
 
   const installProtectionUnlockListeners = () => {
-    const onContextOrDrag = (e) => {
+    const onContextMenu = (e) => {
       if (!getUnlockProtection()) return;
-      const t = e.target;
-      if (!t || !(t instanceof Element)) return;
-      if (t.closest(`#${PANEL_ROOT_ID}`)) return;
-      if (!t.closest(PROTECTED_SCOPE_SELECTOR)) return;
-      const isMedia = t.tagName === 'IMG' || t.tagName === 'VIDEO';
-      const hasSelection = Boolean(window.getSelection?.()?.toString()?.trim());
-      if (isMedia || hasSelection) e.stopPropagation();
+      const el = toElement(e.target);
+      if (shouldPassthroughContextMenu(e, el)) stopEventHard(e);
     };
-    const onCopy = (e) => {
+
+    const onMouseDown = (e) => {
       if (!getUnlockProtection()) return;
-      const t = e.target;
-      if (!t || !(t instanceof Element)) return;
-      if (t.closest(PROTECTED_SCOPE_SELECTOR)) e.stopPropagation();
+      const el = toElement(e.target);
+      if (!el || el.closest?.(`#${PANEL_ROOT_ID}`)) return;
+      const inProtected = Boolean(el.closest?.(PROTECTED_SCOPE_SELECTOR));
+      if (inProtected) {
+        const media = findMediaUnderEvent(e, el);
+        ensureImgDraggable(media);
+      }
+      if (e.button === 2 && shouldPassthroughContextMenu(e, el)) {
+        stopEventHard(e);
+      }
     };
-    document.addEventListener('contextmenu', onContextOrDrag, true);
-    document.addEventListener('dragstart', onContextOrDrag, true);
-    document.addEventListener('copy', onCopy, true);
+
+    const onMouseUp = (e) => {
+      if (!getUnlockProtection()) return;
+      if (e.button !== 2) return;
+      const el = toElement(e.target);
+      if (!el || el.closest?.(`#${PANEL_ROOT_ID}`)) return;
+      if (shouldPassthroughContextMenu(e, el)) {
+        const media = findMediaUnderEvent(e, el);
+        ensureImgDraggable(media);
+        stopEventHard(e);
+      }
+    };
+
+    const onDragStart = (e) => {
+      if (!getUnlockProtection()) return;
+      const el = toElement(e.target);
+      if (!el || el.closest?.(`#${PANEL_ROOT_ID}`)) return;
+      const inProtected = Boolean(el.closest?.(PROTECTED_SCOPE_SELECTOR));
+      const hasProtectedSel = isSelectionInsideProtected();
+      if (!inProtected && !hasProtectedSel) return;
+      const media = findMediaUnderEvent(e, el);
+      ensureImgDraggable(media);
+      if (media || hasProtectedSel) stopEventHard(e);
+    };
+
+    const onCopyOrCut = (e) => {
+      if (!getUnlockProtection()) return;
+      const el = toElement(e.target);
+      if (el?.closest?.(`#${PANEL_ROOT_ID}`)) return;
+      if (el?.closest?.(PROTECTED_SCOPE_SELECTOR) || isSelectionInsideProtected()) {
+        stopEventHard(e);
+      }
+    };
+
+    const onSelectStart = (e) => {
+      if (!getUnlockProtection()) return;
+      const el = toElement(e.target);
+      if (!el || el.closest?.(`#${PANEL_ROOT_ID}`)) return;
+      if (el.closest?.(CONTROL_EXCLUDE_SELECTOR)) return;
+      if (el.closest?.(PROTECTED_SCOPE_SELECTOR) || isSelectionInsideProtected()) {
+        stopEventHard(e);
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (!getUnlockProtection()) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key !== 'c' && e.key !== 'C') return;
+      const el = toElement(e.target);
+      if (el?.closest?.(EDITABLE_SELECTOR)) return;
+      if (isSelectionInsideProtected()) stopEventHard(e);
+    };
+
+    window.addEventListener('contextmenu', onContextMenu, { capture: true });
+    window.addEventListener('mousedown', onMouseDown, { capture: true });
+    window.addEventListener('mouseup', onMouseUp, { capture: true });
+    window.addEventListener('dragstart', onDragStart, { capture: true });
+    window.addEventListener('copy', onCopyOrCut, { capture: true });
+    window.addEventListener('cut', onCopyOrCut, { capture: true });
+    window.addEventListener('selectstart', onSelectStart, { capture: true });
+    window.addEventListener('keydown', onKeyDown, { capture: true });
   };
   installProtectionUnlockListeners();
 
   // ====== 共用媒體解析工具 & Web A / Web K 雙適配器 ======
   const peerUsernameCache = new Map();
+  const webAFullResCache = new Map();
+  const MAX_WEB_A_FULLRES_CACHE = 300;
   let currentCanonicalPeer = '';
   let hoveredRawMsgKey = '';
   let pinnedRawMsgKey = '';
   let downloadBusy = false;
   let activeAbortController = null;
+  let lastClickedMessageContext = null;
+  let isScriptAutoViewerActive = false;
+  let webAViewerWasOpen = false;
+  let webKViewerWasOpen = false;
+
+  const setWebAFullResCache = (keys, entry) => {
+    if (!entry || !entry.url) return;
+    for (const k of keys) {
+      if (!k) continue;
+      if (webAFullResCache.has(k)) webAFullResCache.delete(k);
+      webAFullResCache.set(k, entry);
+    }
+    while (webAFullResCache.size > MAX_WEB_A_FULLRES_CACHE) {
+      const oldestKey = webAFullResCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      webAFullResCache.delete(oldestKey);
+    }
+  };
+
+  const getWebAFullResCache = (keys) => {
+    for (const k of keys) {
+      if (!k) continue;
+      if (webAFullResCache.has(k)) return webAFullResCache.get(k);
+    }
+    return null;
+  };
+
+  const deleteWebAFullResCache = (keys) => {
+    for (const k of keys) {
+      if (k) webAFullResCache.delete(k);
+    }
+  };
+
+  const parseWebAExpectedDims = (mediaInner) => {
+    if (!mediaInner) return { expectedWidth: 0, expectedHeight: 0 };
+    let rawW = mediaInner.style?.getPropertyValue?.('--media-width') || '';
+    let rawAr = mediaInner.style?.getPropertyValue?.('--media-aspect-ratio') || '';
+    if ((!rawW || !rawAr) && typeof getComputedStyle === 'function') {
+      try {
+        const cs = getComputedStyle(mediaInner);
+        if (!rawW) rawW = cs.getPropertyValue('--media-width') || '';
+        if (!rawAr) rawAr = cs.getPropertyValue('--media-aspect-ratio') || '';
+      } catch {}
+    }
+    const expectedWidth = parseFloat(rawW) || 0;
+    const aspectRatio = parseFloat(rawAr) || 0;
+    const expectedHeight = expectedWidth > 0 && aspectRatio > 0 ? Math.round(expectedWidth / aspectRatio) : 0;
+    return { expectedWidth, expectedHeight };
+  };
+
+  const isWebAPreviewOnly = (width, height, expectedWidth, expectedHeight) =>
+    (expectedWidth > 0 && width > 0 && expectedWidth > width + 4) ||
+    (expectedHeight > 0 && height > 0 && expectedHeight > height + 4) ||
+    (expectedWidth === 0 && Math.max(width, height) === 800);
 
   const resolveAbsMediaUrl = (raw) => {
     const s = String(raw || '').trim();
@@ -830,10 +1101,16 @@
       const fullImg = mediaInner.querySelector('img.full-media');
       const imgUrl = resolveAbsMediaUrl(fullImg ? fullImg.currentSrc || fullImg.src || '' : '');
       if (imgUrl) {
+        const width = Number(fullImg.naturalWidth) || 0;
+        const height = Number(fullImg.naturalHeight) || 0;
+        const { expectedWidth, expectedHeight } = parseWebAExpectedDims(mediaInner);
+        const isPreviewOnly = isWebAPreviewOnly(width, height, expectedWidth, expectedHeight);
         return {
           kind: 'photo',
           url: imgUrl, docKey: '', knownSize: 0, mimeType: '', subMsgId, index: idx,
-          width: Number(fullImg.naturalWidth) || 0, height: Number(fullImg.naturalHeight) || 0,
+          width, height,
+          expectedWidth, expectedHeight, isPreviewOnly,
+          mediaInnerEl: mediaInner, rawMsgKey: fallbackSubId,
           duration: '', unloaded: false,
         };
       }
@@ -883,7 +1160,21 @@
 
     detectViewer(chatMeta) {
       const viewer = document.getElementById('MediaViewer');
-      if (!viewer || !isVisibleElement(viewer, 120, 120) || viewer.classList.contains('closing')) return null;
+      if (!viewer || !isVisibleElement(viewer, 120, 120) || viewer.classList.contains('closing')) {
+        if (webAViewerWasOpen && !isScriptAutoViewerActive) {
+          lastClickedMessageContext = null;
+        }
+        webAViewerWasOpen = false;
+        return null;
+      }
+
+      const ctx =
+        lastClickedMessageContext &&
+        lastClickedMessageContext.canonicalPeer === chatMeta.canonicalPeer &&
+        (webAViewerWasOpen || Date.now() - lastClickedMessageContext.at <= 5000)
+          ? lastClickedMessageContext
+          : null;
+      webAViewerWasOpen = true;
 
       const slide = viewer.querySelector('.MediaViewerSlide--active') || viewer;
       const items = [];
@@ -893,7 +1184,8 @@
       if (videoUrl) {
         const meta = parseStreamUrlMeta(videoUrl);
         items.push({
-          kind: 'video', url: videoUrl, docKey: meta.docKey, knownSize: meta.size, mimeType: meta.mimeType, subMsgId: '', index: 1,
+          kind: 'video', url: videoUrl, docKey: meta.docKey, knownSize: meta.size, mimeType: meta.mimeType,
+          subMsgId: ctx?.subMsgId || '', index: 1,
           width: Number(videoEl.videoWidth) || 0, height: Number(videoEl.videoHeight) || 0, duration: '', unloaded: false,
         });
       } else {
@@ -906,31 +1198,59 @@
         pool.sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
         const best = pool[0];
         if (best) {
+          const url = resolveAbsMediaUrl(best.currentSrc || best.src);
+          const width = Number(best.naturalWidth) || 0;
+          const height = Number(best.naturalHeight) || 0;
+          const expectedWidth = ctx?.expectedWidth || 0;
+          const expectedHeight = ctx?.expectedHeight || 0;
+          const inlineBlobUrl = ctx?.inlineBlobUrl || '';
+          const subMsgId = ctx?.subMsgId || '';
+          const rawMsgKey = ctx?.msgId || '';
+          const isPreviewOnly = isWebAPreviewOnly(width, height, expectedWidth, expectedHeight);
           items.push({
-            kind: 'photo', url: resolveAbsMediaUrl(best.currentSrc || best.src), docKey: '', knownSize: 0, mimeType: '', subMsgId: '', index: 1,
-            width: Number(best.naturalWidth) || 0, height: Number(best.naturalHeight) || 0, duration: '', unloaded: false,
+            kind: 'photo', url, docKey: '', knownSize: 0, mimeType: '',
+            subMsgId, rawMsgKey, index: 1,
+            width, height, expectedWidth, expectedHeight, isPreviewOnly, inlineBlobUrl,
+            duration: '', unloaded: false,
           });
+          if (ctx && width > 0 && height > 0) {
+            const meetsExpected =
+              expectedWidth > 0 && expectedHeight > 0 && width >= expectedWidth - 4 && height >= expectedHeight - 4;
+            const beatThumb =
+              (ctx.width > 0 && width > ctx.width + 4) || (ctx.height > 0 && height > ctx.height + 4);
+            if (meetsExpected || beatThumb) {
+              const peerSubKey = subMsgId || rawMsgKey ? `${chatMeta.canonicalPeer}:${subMsgId || rawMsgKey}` : '';
+              setWebAFullResCache([peerSubKey, inlineBlobUrl], {
+                url, width, height, cachedAt: Date.now(),
+              });
+            }
+          }
         }
       }
       if (!items.length) return null;
 
-      const senderName = (viewer.querySelector('.media-viewer-head .fullName, .SenderInfo .fullName, .media-viewer-head .sender-name')?.textContent || '').trim();
-      const dateRaw = (viewer.querySelector('.media-viewer-head .date-time, .SenderInfo .date-time')?.textContent || '').trim();
-      const dateCompact = parseTgDateCompact(dateRaw.split(' at ')[0] || dateRaw);
+      const senderName = (viewer.querySelector('.media-viewer-head .fullName, .SenderInfo .fullName, .SenderInfo .title, .media-viewer-head .sender-name')?.textContent || '').trim();
+      const dateRaw = (viewer.querySelector('.media-viewer-head .date-time, .SenderInfo .date-time, .SenderInfo .date')?.textContent || '').trim();
+      const dateCompact = parseTgDateCompact(dateRaw) || ctx?.dateCompact || '';
       const docId = items[0].docKey ? items[0].docKey.replace(/^document/i, 'doc').slice(0, 18) : 'viewer';
+      const msgId = ctx ? (ctx.subMsgId || ctx.msgId || '') : '';
+      const albumMainId = ctx
+        ? (ctx.albumMainId || (ctx.subMsgId && ctx.msgId && ctx.subMsgId !== ctx.msgId ? ctx.msgId : ''))
+        : '';
+      const idLabel = msgId ? `msg${msgId}` : docId;
 
       return {
-        mode: 'viewer', rawMsgKey: '',
+        mode: 'viewer', rawMsgKey: ctx?.msgId || '',
         chatPeerId: chatMeta.rawPeerId, canonicalPeer: chatMeta.canonicalPeer,
         chatName: chatMeta.chatName || senderName, username: chatMeta.username,
-        msgId: '', albumMainId: '', idLabel: docId, dateLabel: dateRaw, dateCompact, timeText: '',
+        msgId, albumMainId, idLabel, dateLabel: dateRaw, dateCompact, timeText: '',
         isProtected: Boolean(viewer.querySelector('.protector')), isAlbum: false,
-        caption: (viewer.querySelector('.MediaViewerFooter .text-content')?.textContent || '').trim(),
+        caption: (viewer.querySelector('.MediaViewerFooter .text-content, .MediaViewerFooter .media-text')?.textContent || '').trim(),
         items,
         photos: items.filter((x) => x.kind === 'photo'),
         videos: items.filter((x) => x.kind === 'video' || x.kind === 'gif'),
         unloadedVideos: [],
-        cleanUrl: buildCleanMessageUrl(chatMeta, ''),
+        cleanUrl: buildCleanMessageUrl(chatMeta, msgId),
       };
     },
 
@@ -1030,11 +1350,11 @@
     findMessageByRawKey(rawKey) {
       if (!rawKey) return null;
       const chatRoot = this.getActiveChatRoot();
-      return chatRoot ? chatRoot.querySelector(`.bubble[data-mid="${rawKey}"]:not(.service)`) : null;
+      return chatRoot ? chatRoot.querySelector(`.bubble[data-mid="${rawKey}"]:not(.service):not(.is-sponsored)`) : null;
     },
 
     getHoverMessageFromTarget(target) {
-      const bubble = target.closest('#column-center .chat.active .bubble[data-mid]:not(.service)');
+      const bubble = target.closest('#column-center .chat.active .bubble[data-mid]:not(.service):not(.is-sponsored)');
       if (!bubble || !bubble.querySelector('.bubble-content > .attachment')) return '';
       return (bubble.getAttribute('data-mid') || '').trim();
     },
@@ -1046,7 +1366,7 @@
       const focusY = vh * 0.48;
       let bestEl = null;
       let bestDist = Infinity;
-      for (const b of chatRoot.querySelectorAll('.bubble[data-mid]:not(.service)')) {
+      for (const b of chatRoot.querySelectorAll('.bubble[data-mid]:not(.service):not(.is-sponsored)')) {
         if (!b.querySelector('.bubble-content > .attachment')) continue;
         const r = b.getBoundingClientRect();
         if (r.bottom <= 60 || r.top >= vh - 40) continue;
@@ -1170,15 +1490,33 @@
 
     detectViewer(chatMeta) {
       const viewer = document.querySelector('.media-viewer-whole.active') || document.querySelector('.media-viewer-whole');
-      if (!viewer || !isVisibleElement(viewer, 120, 120)) return null;
+      if (!viewer || !isVisibleElement(viewer, 120, 120)) {
+        if (webKViewerWasOpen) {
+          lastClickedMessageContext = null;
+        }
+        webKViewerWasOpen = false;
+        return null;
+      }
 
-      const aspecter =
+      const ctx =
+        lastClickedMessageContext &&
+        lastClickedMessageContext.canonicalPeer === chatMeta.canonicalPeer &&
+        (webKViewerWasOpen || Date.now() - lastClickedMessageContext.at <= 5000)
+          ? lastClickedMessageContext
+          : null;
+      webKViewerWasOpen = true;
+
+      const mover =
+        viewer.querySelector('.media-viewer-movers .media-viewer-mover.center') ||
         viewer.querySelector('.media-viewer-movers .media-viewer-mover.active .media-viewer-aspecter') ||
+        viewer.querySelector('.media-viewer-movers .media-viewer-mover.active') ||
+        viewer.querySelector('.media-viewer-movers .media-viewer-mover-wrapper.is-open .media-viewer-mover') ||
         viewer.querySelector('.media-viewer-movers .media-viewer-aspecter') ||
-        viewer;
+        viewer.querySelector('.media-viewer-movers');
+      if (!mover) return null;
 
       const items = [];
-      const videoEl = aspecter.querySelector('video:not(.media-sticker)');
+      const videoEl = mover.querySelector('video:not(.media-sticker)');
       const videoUrl = resolveAbsMediaUrl(
         videoEl ? videoEl.currentSrc || videoEl.src || videoEl.getAttribute('src') || videoEl.querySelector('source[src]')?.src || '' : ''
       );
@@ -1186,22 +1524,26 @@
       if (videoUrl) {
         const meta = parseStreamUrlMeta(videoUrl);
         items.push({
-          kind: 'video', url: videoUrl, docKey: meta.docKey, knownSize: meta.size, mimeType: meta.mimeType, subMsgId: '', index: 1,
+          kind: 'video', url: videoUrl, docKey: meta.docKey, knownSize: meta.size, mimeType: meta.mimeType,
+          subMsgId: ctx?.subMsgId || '', index: 1,
           width: Number(videoEl.videoWidth) || 0, height: Number(videoEl.videoHeight) || 0, duration: '', unloaded: false,
         });
       } else {
-        const imgs = Array.from(aspecter.querySelectorAll('img')).filter((img) => {
-          if (img.closest('.avatar, .media-viewer-topbar, .media-viewer-buttons, custom-emoji-element')) return false;
+        const imgs = Array.from(mover.querySelectorAll('img')).filter((img) => {
+          if (img.closest('.avatar, .media-viewer-topbar, .media-viewer-buttons, .media-viewer-album-thumbs, .media-viewer-caption, custom-emoji-element')) return false;
           if (img.classList.contains('emoji') || img.classList.contains('media-sticker')) return false;
           return Boolean(resolveAbsMediaUrl(img.currentSrc || img.src || ''));
         });
-        const nonThumb = imgs.filter((img) => !img.classList.contains('thumbnail'));
-        const pool = nonThumb.length ? nonThumb : imgs;
-        pool.sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
-        const best = pool[0];
+        imgs.sort((a, b) => {
+          const areaDiff = ((Number(b.naturalWidth) || 0) * (Number(b.naturalHeight) || 0)) - ((Number(a.naturalWidth) || 0) * (Number(a.naturalHeight) || 0));
+          if (areaDiff !== 0) return areaDiff;
+          return (a.classList.contains('thumbnail') ? 1 : 0) - (b.classList.contains('thumbnail') ? 1 : 0);
+        });
+        const best = imgs[0];
         if (best) {
           items.push({
-            kind: 'photo', url: resolveAbsMediaUrl(best.currentSrc || best.src), docKey: '', knownSize: 0, mimeType: '', subMsgId: '', index: 1,
+            kind: 'photo', url: resolveAbsMediaUrl(best.currentSrc || best.src), docKey: '', knownSize: 0, mimeType: '',
+            subMsgId: ctx?.subMsgId || '', index: 1,
             width: Number(best.naturalWidth) || 0, height: Number(best.naturalHeight) || 0, duration: '', unloaded: false,
           });
         }
@@ -1209,22 +1551,34 @@
       if (!items.length) return null;
 
       const senderName = (viewer.querySelector('.media-viewer-author .peer-title, .media-viewer-name')?.textContent || '').trim();
-      const dateRaw = (viewer.querySelector('.media-viewer-date')?.textContent || '').trim();
-      const dateCompact = parseTgDateCompact(dateRaw.split(' at ')[0] || dateRaw);
+      const dateEl = viewer.querySelector('.media-viewer-date');
+      let dateRaw = '';
+      if (dateEl) {
+        const clone = dateEl.cloneNode(true);
+        clone.querySelectorAll('.media-viewer-date-extra, .media-viewer-date-dot').forEach((n) => n.remove());
+        dateRaw = (clone.textContent || '').trim();
+      }
+      dateRaw = dateRaw.replace(/^\s*\d+\s+(?:of|\/)\s+\d+\s*[•·]?\s*/i, '').trim();
+      const dateCompact = parseTgDateCompact(dateRaw) || ctx?.dateCompact || '';
       const docId = items[0].docKey ? items[0].docKey.replace(/^document/i, 'doc').slice(0, 18) : 'viewer';
+      const msgId = ctx ? (ctx.subMsgId || ctx.msgId || '') : '';
+      const albumMainId = ctx
+        ? (ctx.albumMainId || (ctx.subMsgId && ctx.msgId && ctx.subMsgId !== ctx.msgId ? ctx.msgId : ''))
+        : '';
+      const idLabel = msgId ? `msg${msgId}` : docId;
 
       return {
-        mode: 'viewer', rawMsgKey: '',
+        mode: 'viewer', rawMsgKey: ctx?.msgId || '',
         chatPeerId: chatMeta.rawPeerId, canonicalPeer: chatMeta.canonicalPeer,
         chatName: chatMeta.chatName || senderName, username: chatMeta.username,
-        msgId: '', albumMainId: '', idLabel: docId, dateLabel: dateRaw, dateCompact, timeText: '',
+        msgId, albumMainId, idLabel, dateLabel: dateRaw, dateCompact, timeText: '',
         isProtected: viewer.classList.contains('no-forwards'), isAlbum: false,
         caption: (viewer.querySelector('.media-viewer-caption')?.textContent || '').trim(),
         items,
         photos: items.filter((x) => x.kind === 'photo'),
         videos: items.filter((x) => x.kind === 'video' || x.kind === 'gif'),
         unloadedVideos: [],
-        cleanUrl: buildCleanMessageUrl(chatMeta, ''),
+        cleanUrl: buildCleanMessageUrl(chatMeta, msgId),
       };
     },
 
@@ -1281,6 +1635,7 @@
       currentCanonicalPeer = chatMeta.canonicalPeer;
       hoveredRawMsgKey = '';
       pinnedRawMsgKey = '';
+      lastClickedMessageContext = null;
     }
 
     const viewerBundle = activeAdapter.detectViewer(chatMeta);
@@ -1725,17 +2080,343 @@
     throw new Error('瀏覽器不支援 fetch');
   };
 
-  const downloadPhotoTask = async (task, { onProgress = null, signal = null } = {}) => {
-    const res = await sameOriginFetch(task.url, { signal });
-    if (!res.ok) throw new Error(`圖片讀取失敗 (HTTP ${res.status})`);
-    const blob = await res.blob();
+  // ====== Web A 原圖自動升級引擎（僅在按下另存時按需透過 #MediaViewer 抓取原圖）======
+  const isWebAViewerOpen = () => {
+    const viewer = document.getElementById('MediaViewer');
+    return Boolean(viewer && isVisibleElement(viewer, 120, 120) && !viewer.classList.contains('closing'));
+  };
+
+  const findWebAViewerActivePhoto = (viewer = document.getElementById('MediaViewer')) => {
+    if (!viewer) return null;
+    const slide = viewer.querySelector('.MediaViewerSlide--active') || viewer;
+    const imgs = Array.from(slide.querySelectorAll('.MediaViewerContent img, img.full-media, img')).filter((img) => {
+      if (img.classList.contains('thumbnail')) return false;
+      if (img.closest('.Avatar, .SenderInfo, .media-viewer-head, .MediaViewerActions, .emoji, .custom-emoji, .VideoPlayerControls')) return false;
+      return Boolean(resolveAbsMediaUrl(img.currentSrc || img.src || ''));
+    });
+    if (!imgs.length) return null;
+    imgs.sort((a, b) => ((Number(b.naturalWidth) || 0) * (Number(b.naturalHeight) || 0)) - ((Number(a.naturalWidth) || 0) * (Number(a.naturalHeight) || 0)));
+    return imgs[0];
+  };
+
+  const isUrlInWebAChatThumbs = (url) => {
+    if (!url) return false;
+    try {
+      for (const img of document.querySelectorAll('#MiddleColumn .Message img.full-media')) {
+        const src = resolveAbsMediaUrl(img.currentSrc || img.src || '');
+        if (src && src === url) return true;
+      }
+    } catch {}
+    return false;
+  };
+
+  const closeWebAViewerAndWait = async () => {
+    try {
+      if (ui.root && document.body && ui.root.parentElement !== document.body) {
+        document.body.appendChild(ui.root);
+      }
+    } catch {}
+    const viewer = document.getElementById('MediaViewer');
+    if (viewer && isWebAViewerOpen()) {
+      const closeIcon = viewer.querySelector('.MediaViewerActions .icon-close');
+      const closeBtn = closeIcon?.closest('button') || viewer.querySelector('button[aria-label="Close"], button[title="Close"]');
+      if (closeBtn) {
+        try { closeBtn.click(); } catch {}
+      }
+      await sleep(250);
+      if (isWebAViewerOpen()) {
+        const escOpts = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
+        try { viewer.dispatchEvent(new KeyboardEvent('keydown', escOpts)); } catch {}
+        try { document.dispatchEvent(new KeyboardEvent('keydown', escOpts)); } catch {}
+      }
+    }
+    const deadline = Date.now() + 1500;
+    while (isWebAViewerOpen() && Date.now() < deadline) {
+      await sleep(50);
+    }
+    webAViewerWasOpen = false;
+  };
+
+  const waitForWebAViewerFullRes = (task, { timeoutMs = 8000, signal = null } = {}) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new Error('已取消下載')); return; }
+
+      let settled = false;
+      let observer = null;
+      let pollTimer = null;
+      let timeoutTimer = null;
+      let settleTimer = null;
+      let bestSeen = null;
+
+      const cleanup = () => {
+        if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+        if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+        if (signal) signal.removeEventListener('abort', onAbort);
+      };
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('已取消下載'));
+      };
+
+      const check = () => {
+        if (settled) return;
+        if (signal?.aborted) { onAbort(); return; }
+        const viewer = document.getElementById('MediaViewer');
+        if (!viewer || !isWebAViewerOpen()) return;
+        ensurePanelTopLayerHost();
+
+        const img = findWebAViewerActivePhoto(viewer);
+        if (!img || !img.complete) return;
+        const curUrl = resolveAbsMediaUrl(img.currentSrc || img.src || '');
+        const w = Number(img.naturalWidth) || 0;
+        const h = Number(img.naturalHeight) || 0;
+        if (!curUrl || w <= 0 || h <= 0) return;
+
+        if (!bestSeen || w * h >= bestSeen.width * bestSeen.height) {
+          bestSeen = { url: curUrl, width: w, height: h };
+        }
+
+        // 最快路徑：已達標預估原圖尺寸
+        if (
+          task.expectedWidth > 0 &&
+          task.expectedHeight > 0 &&
+          w >= task.expectedWidth - 4 &&
+          h >= task.expectedHeight - 4
+        ) {
+          finish({ url: curUrl, width: w, height: h, upgraded: true, degradedToPreview: false });
+          return;
+        }
+
+        // 已升級超越原預覽圖尺寸（穩定 200ms 確認無更高解析度替換）
+        const beatTask =
+          curUrl !== task.url &&
+          ((task.width > 0 && w > task.width + 4) || (task.height > 0 && h > task.height + 4));
+        const viewerUpgraded =
+          Boolean(task.fromViewer) &&
+          curUrl !== task.inlineBlobUrl &&
+          !isUrlInWebAChatThumbs(curUrl) &&
+          Math.max(w, h) > 800;
+
+        if (beatTask || viewerUpgraded) {
+          if (!settleTimer) {
+            settleTimer = setTimeout(() => {
+              const finalItem = bestSeen || { url: curUrl, width: w, height: h };
+              finish({ url: finalItem.url, width: finalItem.width, height: finalItem.height, upgraded: true, degradedToPreview: false });
+            }, 200);
+          }
+        }
+      };
+
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        const obsRoot = document.getElementById('MediaViewer') || document.body;
+        if (obsRoot) {
+          observer = new MutationObserver(check);
+          observer.observe(obsRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'class', 'style', 'open'] });
+        }
+      } catch {}
+      pollTimer = setInterval(check, 80);
+      timeoutTimer = setTimeout(() => {
+        const finalItem = bestSeen || { url: task.url, width: task.width || 0, height: task.height || 0 };
+        const stillPreview =
+          (task.expectedWidth > 0 && finalItem.width > 0 && task.expectedWidth > finalItem.width + 4) ||
+          (task.expectedHeight > 0 && finalItem.height > 0 && task.expectedHeight > finalItem.height + 4) ||
+          (task.expectedWidth === 0 && Math.max(finalItem.width, finalItem.height) === 800) ||
+          (finalItem.url === task.url && Boolean(task.isPreviewOnly));
+        finish({
+          url: finalItem.url,
+          width: finalItem.width,
+          height: finalItem.height,
+          upgraded: !stillPreview,
+          degradedToPreview: stillPreview,
+        });
+      }, timeoutMs);
+      check();
+    });
+
+  const findWebAMediaTargetEl = (task) => {
+    if (task.mediaInnerEl && task.mediaInnerEl.isConnected) return task.mediaInnerEl;
+    if (task.subMsgId) {
+      const bySub = document.getElementById(`album-media-message-${task.subMsgId}`);
+      if (bySub) return bySub;
+    }
+    if (task.rawMsgKey) {
+      const byMsg = document.querySelector(`#MiddleColumn .Message[data-message-id="${task.rawMsgKey}"] .content-inner > .media-inner`);
+      if (byMsg) return byMsg;
+    }
+    return null;
+  };
+
+  const resolveWebAFullResPhoto = async (task, { signal = null, onStatus = null } = {}) => {
+    const peerSubKey =
+      task.canonicalPeer && (task.subMsgId || task.rawMsgKey)
+        ? `${task.canonicalPeer}:${task.subMsgId || task.rawMsgKey}`
+        : '';
+    const cacheKeys = [peerSubKey, task.inlineBlobUrl || task.url];
+
+    // 分支 1：使用者已手動開啟燈箱（不可自動關閉燈箱）
+    if (task.fromViewer) {
+      const maybePreview =
+        Math.max(task.width || 0, task.height || 0) === 800 ||
+        (task.expectedWidth > 0 && task.width > 0 && task.expectedWidth > task.width + 4) ||
+        (task.expectedHeight > 0 && task.height > 0 && task.expectedHeight > task.height + 4) ||
+        (Boolean(task.inlineBlobUrl) && task.url === task.inlineBlobUrl) ||
+        isUrlInWebAChatThumbs(task.url);
+      if (!maybePreview) return null;
+
+      if (onStatus) onStatus('🔍 燈箱原圖載入中，稍候高畫質替換...');
+      const resolved = await waitForWebAViewerFullRes(task, { timeoutMs: 3000, signal });
+      let blob = null;
+      try {
+        const res = await sameOriginFetch(resolved.url, { signal });
+        if (res.ok) {
+          const b = await res.blob();
+          if (b && b.size >= 128) blob = b;
+        }
+      } catch (err) {
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === '已取消下載') throw new Error('已取消下載');
+      }
+      if (blob && !resolved.degradedToPreview) {
+        setWebAFullResCache(cacheKeys, { url: resolved.url, width: resolved.width, height: resolved.height, cachedAt: Date.now() });
+      }
+      return {
+        url: resolved.url,
+        blob,
+        width: resolved.width,
+        height: resolved.height,
+        degradedToPreview: Boolean(resolved.degradedToPreview),
+      };
+    }
+
+    // 分支 2：聊天流縮圖按需透過燈箱抓原圖
+    const cached = getWebAFullResCache(cacheKeys);
+    if (cached && cached.url) {
+      try {
+        const res = await sameOriginFetch(cached.url, { signal });
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob && blob.size >= 128) {
+            return { url: cached.url, blob, width: cached.width, height: cached.height, degradedToPreview: false };
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === '已取消下載') throw new Error('已取消下載');
+      }
+      deleteWebAFullResCache(cacheKeys);
+    }
+
+    const alreadyInViewer = isWebAViewerOpen();
+    let openedByScript = false;
+    isScriptAutoViewerActive = true;
+    try {
+      if (!alreadyInViewer) {
+        const targetEl = findWebAMediaTargetEl(task);
+        if (!targetEl) {
+          return { url: task.url, blob: null, width: task.width, height: task.height, degradedToPreview: true };
+        }
+        if (onStatus) onStatus('🔍 正在透過燈箱載入原圖...');
+        try { targetEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch {}
+        try { targetEl.click(); } catch {}
+
+        const t1 = Date.now() + 300;
+        while (!isWebAViewerOpen() && Date.now() < t1) {
+          if (signal?.aborted) throw new Error('已取消下載');
+          await sleep(50);
+        }
+        if (!isWebAViewerOpen()) {
+          const innerImg = targetEl.querySelector('img.full-media');
+          if (innerImg) {
+            try { innerImg.click(); } catch {}
+          }
+          const t2 = Date.now() + 700;
+          while (!isWebAViewerOpen() && Date.now() < t2) {
+            if (signal?.aborted) throw new Error('已取消下載');
+            await sleep(50);
+          }
+        }
+        if (!isWebAViewerOpen()) {
+          return { url: task.url, blob: null, width: task.width, height: task.height, degradedToPreview: true };
+        }
+        openedByScript = true;
+        ensurePanelTopLayerHost();
+      }
+
+      if (onStatus) onStatus('🔍 等待燈箱原圖載入完成...');
+      const resolved = await waitForWebAViewerFullRes(task, { timeoutMs: 8000, signal });
+
+      // 關鍵：關閉燈箱前立即 fetch 讀出 Blob，避免關閉後 blob: URL 被撤銷
+      let blob = null;
+      try {
+        const res = await sameOriginFetch(resolved.url, { signal });
+        if (res.ok) {
+          const b = await res.blob();
+          if (b && b.size >= 128) blob = b;
+        }
+      } catch (err) {
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === '已取消下載') throw new Error('已取消下載');
+      }
+
+      if (blob && !resolved.degradedToPreview) {
+        setWebAFullResCache(cacheKeys, { url: resolved.url, width: resolved.width, height: resolved.height, cachedAt: Date.now() });
+      }
+      return {
+        url: resolved.url,
+        blob,
+        width: resolved.width,
+        height: resolved.height,
+        degradedToPreview: Boolean(resolved.degradedToPreview),
+      };
+    } finally {
+      if (openedByScript) {
+        await closeWebAViewerAndWait();
+      }
+      isScriptAutoViewerActive = false;
+      ensurePanelTopLayerHost();
+    }
+  };
+
+  const downloadPhotoTask = async (task, { onProgress = null, onStatus = null, signal = null } = {}) => {
+    let fetchUrl = task.url;
+    let blob = null;
+    let degradedToPreview = false;
+
+    if (
+      CLIENT_KIND === 'A' &&
+      task.kind === 'photo' &&
+      (task.fromViewer || (task.isPreviewOnly && getWebAAutoFullRes()))
+    ) {
+      const upgraded = await resolveWebAFullResPhoto(task, { signal, onStatus });
+      if (upgraded) {
+        fetchUrl = upgraded.url || task.url;
+        blob = upgraded.blob || null;
+        degradedToPreview = Boolean(upgraded.degradedToPreview);
+      }
+    }
+
+    if (!blob) {
+      const res = await sameOriginFetch(fetchUrl, { signal });
+      if (!res.ok) throw new Error(`圖片讀取失敗 (HTTP ${res.status})`);
+      blob = await res.blob();
+    }
     if (!blob || blob.size < 128) throw new Error('圖片資料為空（可能已被虛擬滾動釋放，請捲回畫面或點開燈箱重試）');
     if (onProgress) onProgress(blob.size, blob.size);
     const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
     const ext = detectExtFromMagicAndMime(head, blob.type, 'jpg');
     const finalName = replaceFilenameExt(task.filename, ext);
     saveBlobViaAnchor(blob, finalName, blob.size);
-    return { size: blob.size, finalName, mode: 'memory', modeLabel: '記憶體', cleanupOpfs: null };
+    return { size: blob.size, finalName, mode: 'memory', modeLabel: '記憶體', cleanupOpfs: null, degradedToPreview };
   };
 
   const downloadVideoTask = async (task, { onProgress = null, onModeChange = null, signal = null, preOpenedDirectHandle = null } = {}) => {
@@ -1906,6 +2587,17 @@
         url: item.url,
         knownSize: Number(item.knownSize) || 0,
         mimeType: item.mimeType || '',
+        width: Number(item.width) || 0,
+        height: Number(item.height) || 0,
+        expectedWidth: Number(item.expectedWidth) || 0,
+        expectedHeight: Number(item.expectedHeight) || 0,
+        isPreviewOnly: Boolean(item.isPreviewOnly),
+        mediaInnerEl: item.mediaInnerEl || null,
+        rawMsgKey: item.rawMsgKey || bundle.rawMsgKey || '',
+        subMsgId: item.subMsgId || '',
+        canonicalPeer: bundle.canonicalPeer || '',
+        fromViewer: bundle.mode === 'viewer',
+        inlineBlobUrl: item.inlineBlobUrl || (item.kind === 'photo' && bundle.mode !== 'viewer' ? item.url : ''),
         filename: buildMediaFilename(bundle.chatName, idStr, suffix, defaultExt, bundle.dateCompact),
       };
     });
@@ -1983,12 +2675,18 @@
       });
     };
 
+    const onStatus = (text) => {
+      if (stopped) return;
+      lastProgressAt = Date.now();
+      updateToastProgress({ meta: String(text || ''), metaColor: '#9dd9ff' });
+    };
+
     const stop = () => {
       if (stopped) return;
       stopped = true;
       clearInterval(timer);
     };
-    return { onProgress, onModeChange, stop };
+    return { onProgress, onModeChange, onStatus, stop };
   };
 
   const runBatchTasks = async ({
@@ -2010,6 +2708,7 @@
     let lastSavedName = '';
     let lastModeLabel = '';
     let totalBytesSaved = 0;
+    let degradedPreviewCount = 0;
     let wasCancelled = false;
 
     try {
@@ -2024,7 +2723,7 @@
         try {
           const directHandle = i === 0 && tasks.length === 1 ? singleDirectHandle : null;
           const res = task.kind === 'photo'
-            ? await downloadPhotoTask(task, { onProgress: reporter.onProgress, signal })
+            ? await downloadPhotoTask(task, { onProgress: reporter.onProgress, onStatus: reporter.onStatus, signal })
             : await downloadVideoTask(task, {
                 onProgress: reporter.onProgress,
                 onModeChange: reporter.onModeChange,
@@ -2032,6 +2731,7 @@
                 preOpenedDirectHandle: directHandle,
               });
           totalBytesSaved += Number(res?.size) || 0;
+          if (res?.degradedToPreview) degradedPreviewCount++;
           okTasks.push(task);
           lastSavedName = res?.finalName || task.filename;
           if (res?.modeLabel) lastModeLabel = res.modeLabel;
@@ -2053,6 +2753,7 @@
         totalBytesSaved > 0 ? `共 ${fmtBytes(totalBytesSaved)}` : '',
         `耗時 ${fmtElapsed(elapsedMs)}`,
         totalBytesSaved > 0 ? `均速 ${fmtSpeed(totalBytesSaved / (elapsedMs / 1000))}` : '',
+        degradedPreviewCount > 0 ? `其中 ${degradedPreviewCount} 張逾時退回預覽圖` : '',
       ].filter(Boolean).join(' · ');
 
       const opfsCleanAction = opfsCleaners.length
@@ -2235,7 +2936,12 @@
     ];
     b.items.forEach((it, i) => {
       const sz = it.knownSize ? ` · ${fmtBytes(it.knownSize)}` : '';
-      lines.push(`#${i + 1} [${it.kind}${it.unloaded ? ':未載入' : ''}] ${it.width || '?'}x${it.height || '?'}${it.duration ? ` (${it.duration})` : ''}${sz}`);
+      let dimText = `${it.width || '?'}x${it.height || '?'}`;
+      if (it.kind === 'photo' && it.isPreviewOnly) {
+        const expText = it.expectedWidth && it.expectedHeight ? `，原圖約 ${it.expectedWidth}x${it.expectedHeight}` : '';
+        dimText += ` [預覽${expText}]`;
+      }
+      lines.push(`#${i + 1} [${it.kind}${it.unloaded ? ':未載入' : ''}] ${dimText}${it.duration ? ` (${it.duration})` : ''}${sz}`);
       if (it.docKey) lines.push(`    docKey: ${it.docKey}`);
       if (it.url) lines.push(`    ${it.url}`);
     });
@@ -2648,6 +3354,7 @@
       mountUi();
       if (!ui.root) return;
     }
+    syncUnlockProtectionStyle();
     ensurePanelTopLayerHost();
 
     const bundle = getCurrentMediaBundle();
@@ -2764,12 +3471,16 @@
     ui.badge.style.color = '#7dd3fc';
 
     const first = bundle.items[0];
-    const firstDim = first?.width && first?.height ? `（${first.width}×${first.height}）` : '';
+    let firstDim = first?.width && first?.height ? `（${first.width}×${first.height}）` : '';
+    if (first?.kind === 'photo' && first.isPreviewOnly && first.expectedWidth && first.expectedHeight) {
+      firstDim = `（${first.width || '?'}×${first.height || '?'} → 原圖約 ${first.expectedWidth}×${first.expectedHeight}）`;
+    }
     const firstSize = first?.knownSize ? ` · ${fmtBytes(first.knownSize)}` : '';
     const capSnippet = caption ? `｜${caption.slice(0, 28)}${caption.length > 28 ? '…' : ''}` : '';
     ui.info.textContent = `[${idLabel}${dateTag}${isAlbum ? '·相簿' : ''}${firstSize}]${firstDim}${capSnippet}`;
 
     ui.hint.style.display = 'flex';
+    const hasWebAPreview = CLIENT_KIND === 'A' && mode === 'message' && photos.some((p) => p.isPreviewOnly);
     if (uCount > 0 && vCount === 0) {
       ui.hintText.textContent = '💡 偵測到影片尚未載入串流來源 → 點擊開啟燈箱（或開始播放）後即可一鍵分段直寫下載';
       ui.hint.style.background = 'rgba(245, 158, 11, 0.16)';
@@ -2781,9 +3492,21 @@
     } else if (mode === 'viewer') {
       ui.hintText.textContent = vCount > 0
         ? '💡 燈箱影片已就緒 → 超過 64MB 將自動切換 OPFS 磁碟串流直寫不爆記憶體'
+        : CLIENT_KIND === 'A' && photos.some((p) => p.isPreviewOnly)
+        ? '💡 燈箱原圖載入中 → 按下另存時會自動等候高畫質原圖替換完成再存檔'
         : '💡 燈箱原圖已就緒 → 直接點「💾 另存此原圖」即可無損存檔';
       ui.hint.style.background = 'rgba(51, 144, 236, 0.15)';
       ui.hintText.style.color = '#8cd0ff';
+    } else if (hasWebAPreview && getWebAAutoFullRes()) {
+      ui.hintText.textContent = isAlbum && pCount >= PHOTO_RECOMMEND_THRESHOLD
+        ? `💡 Web A 預覽圖偵測（${pCount} 張）→ 點「⭐ 另存相簿」將自動透過燈箱抓取原圖`
+        : '💡 Web A 聊天流目前為預覽圖 → 按下另存時將自動透過燈箱抓取原圖';
+      ui.hint.style.background = 'rgba(22, 163, 74, 0.18)';
+      ui.hintText.style.color = '#86efac';
+    } else if (hasWebAPreview) {
+      ui.hintText.textContent = '💡 Web A 預覽圖偵測（已停用自動開燈箱抓原圖；可手動開燈箱或從選單開啟）';
+      ui.hint.style.background = 'rgba(245, 158, 11, 0.16)';
+      ui.hintText.style.color = '#fde68a';
     } else if (isAlbum && pCount >= PHOTO_RECOMMEND_THRESHOLD) {
       ui.hintText.textContent = `💡 偵測到 ${pCount} 張相簿圖片 → 推薦直接點「⭐ 另存相簿」一次批次儲存`;
       ui.hintText.style.background = 'rgba(22, 163, 74, 0.18)';
@@ -2812,12 +3535,86 @@
       }
     }, true);
 
-    document.addEventListener('click', () => {
+    document.addEventListener('click', (e) => {
+      if (!isScriptAutoViewerActive) {
+        const el = toElement(e.target);
+        if (el && !el.closest(`#${PANEL_ROOT_ID}`)) {
+          if (CLIENT_KIND === 'A') {
+            if (el.closest('#MediaViewer .navigation.prev, #MediaViewer .navigation.next, #MediaViewer .MediaViewerActions .navigation')) {
+              lastClickedMessageContext = null;
+            } else {
+              const msgEl = el.closest('#MiddleColumn .Message[data-message-id]');
+              if (msgEl) {
+                const mediaInner = el.closest('.media-inner') || msgEl.querySelector('.content-inner > .media-inner');
+                const subMatch = (mediaInner?.id || '').match(/album-media-message-(\d+)/);
+                const msgId = (msgEl.getAttribute('data-message-id') || '').trim();
+                const albumMainId = (msgEl.querySelector('.bottom-marker')?.getAttribute('data-album-main-id') || '').trim();
+                const subMsgId = subMatch ? subMatch[1] : msgId;
+                const dateLabel = (msgEl.closest('.message-date-group')?.querySelector('.sticky-date .sticky-date-text')?.textContent || '').trim();
+                const dateCompact = parseTgDateCompact(dateLabel);
+                const fullImg = mediaInner?.querySelector('img.full-media');
+                const inlineBlobUrl = resolveAbsMediaUrl(fullImg ? fullImg.currentSrc || fullImg.src || '' : '');
+                const { expectedWidth, expectedHeight } = parseWebAExpectedDims(mediaInner);
+                const chatMeta = activeAdapter.getChatMeta();
+                lastClickedMessageContext = {
+                  canonicalPeer: chatMeta.canonicalPeer,
+                  msgId,
+                  albumMainId,
+                  subMsgId,
+                  dateCompact,
+                  inlineBlobUrl,
+                  expectedWidth,
+                  expectedHeight,
+                  width: Number(fullImg?.naturalWidth) || 0,
+                  height: Number(fullImg?.naturalHeight) || 0,
+                  at: Date.now(),
+                };
+              }
+            }
+          } else if (CLIENT_KIND === 'K') {
+            if (el.closest('.media-viewer-whole .media-viewer-prev-button, .media-viewer-whole .media-viewer-next-button, .media-viewer-whole .media-viewer-switcher, .media-viewer-whole .media-viewer-album-thumbs')) {
+              lastClickedMessageContext = null;
+            } else {
+              const bubbleEl = el.closest('#column-center .chat.active .bubble[data-mid]:not(.service):not(.is-sponsored)');
+              if (bubbleEl) {
+                const rawMsgKey = (bubbleEl.getAttribute('data-mid') || '').trim();
+                const msgId = normalizeWebKMid(rawMsgKey);
+                const isAlbum = bubbleEl.classList.contains('is-album');
+                const albumItem = el.closest('.album-item[data-mid]');
+                const rawItemMid = (albumItem?.getAttribute('data-mid') || '').trim();
+                const subMsgId = rawItemMid ? normalizeWebKMid(rawItemMid) : msgId;
+                const tsRaw = (bubbleEl.getAttribute('data-timestamp') || '').trim();
+                const dateLabel = (
+                  bubbleEl.closest('.bubbles-date-group')?.querySelector('.bubble.is-date .service-msg')?.textContent || ''
+                ).trim();
+                const dateCompact = fmtDateCompactFromTs(tsRaw) || parseTgDateCompact(dateLabel);
+                const chatMeta = activeAdapter.getChatMeta();
+                lastClickedMessageContext = {
+                  canonicalPeer: chatMeta.canonicalPeer,
+                  msgId,
+                  albumMainId: isAlbum ? msgId : '',
+                  subMsgId,
+                  dateCompact,
+                  inlineBlobUrl: '',
+                  expectedWidth: 0,
+                  expectedHeight: 0,
+                  width: 0,
+                  height: 0,
+                  at: Date.now(),
+                };
+              }
+            }
+          }
+        }
+      }
       scheduleUiUpdate(150);
       setTimeout(updateUi, 500);
     }, true);
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (!isScriptAutoViewerActive) lastClickedMessageContext = null;
+      }
       if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         scheduleUiUpdate(120);
         setTimeout(updateUi, 450);
@@ -2827,6 +3624,7 @@
     window.addEventListener('hashchange', () => {
       hoveredRawMsgKey = '';
       pinnedRawMsgKey = '';
+      lastClickedMessageContext = null;
       scheduleUiUpdate(150);
     });
 
@@ -2853,6 +3651,27 @@
   GM_registerMenuCommand('📦 全部另存（原圖＋影片）', handleSaveAll);
   GM_registerMenuCommand('🔗 複製目前訊息乾淨 t.me 連結', handleCopyUrl);
   GM_registerMenuCommand('🔓 切換保護解鎖（右鍵／遮罩／文字複製）', handleToggleUnlock);
+  let webAFullResMenuId = null;
+  const registerWebAFullResMenu = () => {
+    if (webAFullResMenuId !== null && typeof GM_unregisterMenuCommand === 'function') {
+      try { GM_unregisterMenuCommand(webAFullResMenuId); } catch {}
+      webAFullResMenuId = null;
+    }
+    const label = `🖼️ Web A 另存自動透過燈箱抓取原圖：目前【${getWebAAutoFullRes() ? '開' : '關'}】`;
+    const id = GM_registerMenuCommand(label, () => {
+      const next = !getWebAAutoFullRes();
+      setWebAAutoFullRes(next);
+      registerWebAFullResMenu();
+      updateUi();
+      showToast(
+        next
+          ? '🖼️ 已開啟 Web A 另存自動透過燈箱抓取原圖'
+          : '🖼️ 已關閉 Web A 自動透過燈箱抓取原圖（僅下載聊天流已載入版本）'
+      );
+    });
+    if (id !== undefined) webAFullResMenuId = id;
+  };
+  registerWebAFullResMenu();
   GM_registerMenuCommand('✅ 標記本則為「已下載」', handleMarkDownloaded);
   GM_registerMenuCommand('↩️ 清除本則「已下載」標記', handleClearDownloaded);
   GM_registerMenuCommand('📋 複製偵測報告', handleDumpReport);

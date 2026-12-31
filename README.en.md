@@ -10,7 +10,7 @@ Built on the sister architecture of [`wb-passive-helper`](https://github.com/tsa
 
 ## One-Click Install
 
-Recommended with **[Tampermonkey](https://www.tampermonkey.net/)** or the open-source MIT userscript manager **[Violentmonkey](https://github.com/violentmonkey/violentmonkey)** (uses only `GM_registerMenuCommand`, `GM_setClipboard`, `GM_getValue`, `GM_setValue`, `GM_addStyle`, and `unsafeWindow`—**zero `@connect` declarations**):
+Recommended with **[Tampermonkey](https://www.tampermonkey.net/)** or the open-source MIT userscript manager **[Violentmonkey](https://github.com/violentmonkey/violentmonkey)** (uses only `GM_registerMenuCommand`, `GM_unregisterMenuCommand`, `GM_setClipboard`, `GM_getValue`, `GM_setValue`, `GM_addStyle`, and `unsafeWindow`—**zero `@connect` declarations**):
 
 👉 **[Install Latest (`tg-passive-helper.user.js`)](https://raw.githubusercontent.com/tsai82118/tg-passive-helper/main/tg-passive-helper.user.js)**
 
@@ -39,8 +39,8 @@ Supports the following URLs and domains:
 Core features:
 
 - **Dual Passive DOM Adapters (Web A & Web K)**:
-  - Detection priority: **Media Lightbox** (`#MediaViewer` / `.media-viewer-whole`) → **Stories Viewer** (`#StoryViewer` / `#stories-viewer`) → **Pinned message** → **Hovered message** → **Best visible media message near viewport center (`vh * 0.48`)**.
-  - Makes zero MTProto API calls, performs zero background chat scraping, and never reads session/auth keys. Includes Web A `:modal` top-layer host migration (`ensurePanelTopLayerHost()`) so the panel stays visible over fullscreen lightboxes and stories.
+  - Detection priority: **Media Lightbox** (`#MediaViewer` / `.media-viewer-whole`, targeting modern Web K `.media-viewer-mover.center` full-res images while excluding album thumbnail strips and counter prefixes) → **Stories Viewer** (`#StoryViewer` / `#stories-viewer`) → **Pinned message** → **Hovered message** → **Best visible media message near viewport center (`vh * 0.48`, excluding `:not(.is-sponsored)`)**.
+  - Tracks clicked chat-to-lightbox `msgId` and date context across both Web A and Web K (cleared on slide switch/close), makes zero MTProto API calls, performs zero background chat scraping, and never reads session/auth keys. Includes Web A `:modal` top-layer host migration (`ensurePanelTopLayerHost()`) so the panel stays visible over fullscreen lightboxes and stories.
 - **Same-Origin Service Worker Range Streaming Engine**:
   - Fetches media strictly same-origin on `web.telegram.org` via `sameOriginFetch` (`blob:`, `data:`, `/a/progressive/...`, `/k/stream/...`), with Firefox `unsafeWindow` / `cloneInto` fallback on HTTP 404 for SW stream URLs.
   - Videos use `Range: bytes=<offset>-` chunking with HTTP `206` `Content-Range` offset & length verification (also compatible with HTTP `200` `ReadableStream`), up to 3 retries per chunk (`500 * attempt` ms backoff), `Content-Type` + magic-byte extension detection (`jpg`, `png`, `webp`, `gif`, `mp4`, `mov`, `webm`), and instant `AbortController` cancellation.
@@ -53,9 +53,11 @@ Core features:
   - Supports public channels/users/bots, `/s/<user>`, `<user>.t.me`, posts, forum threads, stories, albums, Mini Apps, private channels/posts (`/c/...`), `/+<phone>`, `/+<invite>`, `/joinchat/`, `/addlist/`, `/addstickers/`, `/addemoji/`, `/boost/`, `/share`, and `/msg/url`.
   - Automatically skips `?embed` and system paths (`dl`, `apps`, `faq`, `privacy`, `tos`, `blog`, `auth`, `login`, `oauth`, etc.).
   - Append `?no_web_redirect` or `?stay` to stay on the page and display a quick bar (`🌐 Web K 開啟`, `🌐 Web A 開啟`, `⚡ 啟用自動跳轉`).
+- **Web A On-Demand Full-Res Photo Upgrade (via Lightbox)**:
+  - Stays 100% passive while browsing (parses `--media-width` / `--media-aspect-ratio` on `.media-inner` and reports preview vs. expected full-res dimensions). Only when you click Save does `resolveWebAFullResPhoto()` open `#MediaViewer` on demand, wait for the high-res image (fast-path match / 200 ms stability / 8000 ms safe fallback notice), fetch the `Blob` before closing the viewer, cache it in session memory, and always close script-opened viewers on cancel/error. When saving from a viewer you opened manually, it waits up to 3000 ms for resolution upgrade without closing the viewer. Toggleable via the menu (on by default).
 - **Reversible Protection Unlock (On by Default)**:
-  - Injects a reversible stylesheet (`#tg-passive-unlock-style`) making Web A `.protector` overlays click-through (`pointer-events: none`) and enabling text selection on Web A/K `.is-protected` / `.no-forwards`, paired with capture-phase `contextmenu` / `dragstart` / `copy` propagation stops scoped strictly to `PROTECTED_SCOPE_SELECTOR`.
-  - Click **`🔓 解鎖保護:開`** to switch to **`🔒 解鎖保護:關`** (or toggle via manager menu) to restore Telegram's native behavior immediately.
+  - Maintains a single `<style id="tg-passive-unlock-style">` pinned at the end of `<head>` to pass through `.protector` and chat preview canvas overlays (keeping Web K's `.media-viewer-mover img.thumbnail` clickable), restore hit-testing and text selection on protected Web A/K media (`#MediaViewer`, `#RightColumn .Media`, `.media-viewer-whole.no-forwards`, container-level `.no-forwards`), and run `window` capture-phase `stopImmediatePropagation()` for media right-click (`mousedown`/`mouseup`/`contextmenu`), drag, copy, cut, `selectstart`, and `Ctrl/Cmd+C` (with universal **`Alt + Right-Click`** native-menu escape hatch, while keeping Telegram's native menu on non-media unselected areas).
+  - Click **`🔓 解鎖保護:開`** to switch to **`🔒 解鎖保護:關`** (or toggle via manager menu) to remove the stylesheet and restore Telegram's native behavior immediately.
 - **Persistent Download Status Bar & Recovery Controls**:
   - Shows a live progress bar, adaptive byte units (`B`/`KB`/`MB`/`GB`), sliding-window transfer speed, stall/wait timer, and completion summary (mode, total bytes, elapsed time, average speed).
   - Provides **`⏹ 取消`** during transfers, **`🧹 立即清暫存`** on OPFS completion, and **`🔄 僅重試失敗項目`** when any batch item fails.
@@ -87,17 +89,18 @@ Core features:
 > **Usage Notes:**
 > 1. **Unloaded Videos (`🎬 需點開影片`)**: Telegram Web loads video streams lazily. Click the video to open the lightbox (or start playback once) so a `blob:` / `progressive` / `stream` URL is available.
 > 2. **64 MB Disk Streaming & OPFS Cleanup**: Single videos ≥ 64 MB on Chrome/Edge trigger `showSaveFilePicker` directly (cancelling the dialog aborts the download). Firefox and batch large downloads automatically use OPFS temp storage; click **`🧹 立即清暫存`** after verifying the browser saved the file, or let automatic delayed cleanup and the 30-minute startup sweep reclaim space.
-> 3. **Reversible Unlock Scope**: Scoped strictly to `PROTECTED_SCOPE_SELECTOR`. It never alters Telegram server permissions or bypasses login gates, invite links, or paid channels.
+> 3. **Reversible Unlock Scope**: Scoped strictly to `PROTECTED_SCOPE_SELECTOR` (keeping Telegram's message menu on unprotected/unselected areas, with universal **`Alt + Right-Click`** for the browser's native menu). It never alters Telegram server permissions or bypasses login gates, invite links, or paid channels.
 > 4. **Bypassing `t.me` Auto-Redirect**: Append `?no_web_redirect` or `?stay` to stay on the preview page, or toggle auto-redirect off in the userscript manager menu.
 
 ### Userscript Manager Menu Commands (`GM_registerMenuCommand`)
 
-**On `web.telegram.org` (Web A / Web K — 15 commands):**
+**On `web.telegram.org` (Web A / Web K — 16 commands):**
 - **`💾 另存目前目標原圖 / 相簿`**
 - **`🎬 另存目前目標影片 / GIF（大檔自動硬碟串流）`**
 - **`📦 全部另存（原圖＋影片）`**
 - **`🔗 複製目前訊息乾淨 t.me 連結`**
 - **`🔓 切換保護解鎖（右鍵／遮罩／文字複製）`**
+- **`🖼️ Web A 另存自動透過燈箱抓取原圖：目前【開／關】`**
 - **`✅ 標記本則為「已下載」`**
 - **`↩️ 清除本則「已下載」標記`**
 - **`📋 複製偵測報告`**
@@ -146,15 +149,16 @@ const OPFS_STALE_MS = 30 * 60 * 1000;                 // Sweep stale OPFS temp f
 This script declares **zero `@connect` rules**, performs **zero cross-origin requests**, and has **no developer backend, analytics, or telemetry**. All preferences and downloaded markers stay strictly inside your local userscript manager storage, and large-file temp data uses same-origin browser OPFS only:
 
 - **No `@connect` / No `GM_xmlhttpRequest` / No `GM_download` / No `GM_openInTab`**: All media downloads use strictly same-origin `fetch` on `web.telegram.org`—never contacting external domains.
-- `GM_getValue` / `GM_setValue` (6 keys):
+- `GM_getValue` / `GM_setValue` (7 keys):
   - `tg_downloaded_v1` (unified Web A ⇄ Web K downloaded history, max 3000 records)
   - `tg_panel_pos_v1` (floating panel `{ left, top }` coordinates)
   - `tg_unlock_protect_v1` (protection unlock toggle, default `true`)
+  - `tg_web_a_auto_fullres_v1` (Web A auto full-res via lightbox on save toggle, default `true`)
   - `tg_tme_auto_redirect_v1` (`t.me` auto-redirect toggle, default `true`)
   - `tg_tme_target_client_v1` (`t.me` target preference: `'auto'` | `'K'` | `'A'`, default `'auto'`)
   - `tg_last_web_client_v1` (last visited Telegram Web client: `'K'` | `'A'`, default `'K'`)
 - `GM_setClipboard`: Copies clean `t.me` links, diagnostic reports, and JSON backups.
-- `GM_registerMenuCommand`: Registers quick actions and toggles in the userscript manager menu.
+- `GM_registerMenuCommand` / `GM_unregisterMenuCommand`: Registers and live-updates quick actions and toggles in the userscript manager menu.
 - `GM_addStyle`: Injects the reversible protection-unlock stylesheet (`#tg-passive-unlock-style`), cleanly removed when toggled off.
 - `unsafeWindow`: Accesses `showSaveFilePicker` on Chrome/Edge and provides Firefox `cloneInto` fallback on HTTP 404 for SW stream URLs (never reads or exports Telegram auth keys or sessions).
 - **Local temp storage**: OPFS directory `tg_passive_helper_tmp`, auto-cleaned after download and swept of files older than 30 minutes on startup.
